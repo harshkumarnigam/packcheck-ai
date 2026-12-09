@@ -1,5 +1,5 @@
 [build]
-  command = "npm run build"
+  command = "npm --prefix client install && npm run build"
   publish = "client/dist"
 
 # 1. Proxy all /api/* requests directly to Render backend (MUST come before /*)
