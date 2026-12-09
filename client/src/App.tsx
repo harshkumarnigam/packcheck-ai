@@ -9,13 +9,23 @@ import Rules from './pages/Rules';
 import About from './pages/About';
 import Footer from './components/Footer';
 import { samples } from './data/samples';
+import { syncOfflineScans } from './services/storage';
 
 function toScannerSample(index: number) {
   const sample = samples[index] ?? samples[0];
+  const color = sample.score >= 85 ? '#16A34A' : sample.score >= 65 ? '#F59E0B' : '#DC2626';
+  const bgColor =
+    sample.score >= 85
+      ? 'rgba(22, 163, 74, 0.10)'
+      : sample.score >= 65
+        ? 'rgba(245, 158, 11, 0.12)'
+        : 'rgba(220, 38, 38, 0.10)';
+
   return {
     ...sample,
-    brand: 'PackCheck demo',
-    category: 'Packaged food',
+    isDemo: true,
+    brand: 'PackCheck Demo Sample',
+    category: 'Packaged Food',
     harmfulItems: [],
     healthyAlternatives: [],
     ingredients: [],
@@ -26,22 +36,28 @@ function toScannerSample(index: number) {
       status: field.status,
     })),
     verdict: {
-      title: sample.status,
+      title: `${sample.status} (DEMO)`,
       subtext: sample.notes,
-      color: sample.score >= 90 ? '#4ade80' : sample.score >= 70 ? '#fbbf24' : '#f87171',
-      bgColor: 'rgba(56, 189, 248, 0.08)',
-      borderColor: 'rgba(56, 189, 248, 0.35)',
+      color,
+      bgColor,
+      borderColor: color,
     },
-    fssaiLicense: 'Demo data',
-    batchNumber: 'Demo data',
+    fssaiLicense: 'Demo Data',
+    batchNumber: 'Demo Data',
   };
 }
 
 export default function App() {
   const navigate = useNavigate();
   const location = useLocation();
+
+  // Default to clean commercial White + Emerald SaaS theme
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    return (localStorage.getItem('packcheck_theme') as 'light' | 'dark') || 'dark';
+    return (localStorage.getItem('packcheck_theme') as 'light' | 'dark') || 'light';
+  });
+
+  const [language, setLanguage] = useState<string>(() => {
+    return localStorage.getItem('packcheck_language') || 'English';
   });
 
   useEffect(() => {
@@ -50,7 +66,23 @@ export default function App() {
     localStorage.setItem('packcheck_theme', theme);
   }, [theme]);
 
-  // Scroll to top immediately on route change so pages open at the top on 1-click
+  useEffect(() => {
+    localStorage.setItem('packcheck_language', language);
+  }, [language]);
+
+  // Auto-sync queued offline scans when internet connection returns
+  useEffect(() => {
+    const handleOnline = () => {
+      syncOfflineScans().catch(() => {});
+    };
+    window.addEventListener('online', handleOnline);
+    if (navigator.onLine) {
+      handleOnline();
+    }
+    return () => window.removeEventListener('online', handleOnline);
+  }, []);
+
+  // Scroll to top immediately on route change
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [location.pathname]);
@@ -66,13 +98,22 @@ export default function App() {
 
   return (
     <div className="app">
-      <Navbar theme={theme} toggleTheme={toggleTheme} currentPath={location.pathname} />
+      <Navbar
+        theme={theme}
+        toggleTheme={toggleTheme}
+        currentPath={location.pathname}
+        language={language}
+        setLanguage={setLanguage}
+      />
 
       <Routes>
         <Route path="/" element={<Home nav={navigate} loadSample={loadSample} />} />
         <Route path="/scanner" element={<Scanner />} />
         <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/history" element={<Dashboard />} />
+        <Route path="/analytics" element={<Dashboard />} />
         <Route path="/reports" element={<Reports />} />
+        <Route path="/reports/:id" element={<Reports />} />
         <Route path="/rules" element={<Rules />} />
         <Route path="/about" element={<About />} />
         <Route path="*" element={<Home nav={navigate} loadSample={loadSample} />} />
