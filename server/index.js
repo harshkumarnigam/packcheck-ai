@@ -164,10 +164,16 @@ const EXTRACTION_JSON_SCHEMA = {
     'allergenInfo',
     'isSingleIngredient',
     'containsCommonAllergens',
+    'isDiabeticSafe',
+    'isGlutenFree',
     'harmfulItems',
     'healthyAlternatives',
     'ingredients',
     'nutritionTable',
+    'barcode',
+    'qrCode',
+    'agmarkMark',
+    'bisIsiMark',
   ],
 };
 
@@ -177,8 +183,9 @@ First read all visible label text as OCR into ocrText, then extract structured p
 
 CRITICAL RULES:
 1. VALIDATION:
-   - If the image is NOT a commercial packaged product (e.g., selfie, face, laptop, furniture, raw unpackaged fruit/vegetable, blank screen), set isPackagedProduct=false and explain clearly in rejectionReason.
-   - If the packaging text is too blurry, low-resolution, or out of focus to read declarations, set isBlurryOrUnreadable=true and explain in rejectionReason.
+   - Set isPackagedProduct=true if the image shows ANY commercial packaged item, bottle, pouch, wrapper, box, tin, jar, sachet, or product label (front, back, or side view).
+   - Set isPackagedProduct=false ONLY if the image is clearly NOT a packaged product (e.g., selfie, human face, event poster/flyer, laptop screen, furniture, raw unpackaged fruit/vegetable, or blank screen), and explain clearly in rejectionReason.
+   - Set isBlurryOrUnreadable=true ONLY if the image is completely out of focus, pitch black, or zero words can be read. If front-of-pack brand/product text is readable, set isBlurryOrUnreadable=false even if back-panel details are not visible.
    - Set isFoodProduct=true for food, beverages, spices, snacks, dairy, oils, supplements; set isFoodProduct=false for cosmetics, soaps, detergents, electronics, or non-food packaged commodities.
 2. ZERO FABRICATION:
    - Never invent, guess, or autocomplete unreadable or unphotographed values (such as FSSAI numbers, MRP, dates, or ingredients printed on the back side).
@@ -566,7 +573,7 @@ async function extractWithGemini(base64Data, mimeType, fileName, language = 'Eng
       responseMimeType: 'application/json',
       responseJsonSchema: EXTRACTION_JSON_SCHEMA,
       temperature: 0.1,
-      maxOutputTokens: 3500,
+      maxOutputTokens: 8192,
     },
   });
 
