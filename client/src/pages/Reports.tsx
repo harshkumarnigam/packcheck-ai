@@ -6,7 +6,6 @@ import {
   Trash2,
   Plus,
   Search,
-  FileText,
   CheckCircle2,
   AlertTriangle,
   AlertCircle,
@@ -14,9 +13,17 @@ import {
   Shield,
   X,
   ExternalLink,
-  Sparkles
+  Sparkles,
+  Info,
 } from 'lucide-react';
-import { exportInspectionsToCSV, type StoredScanRecord } from '../services/storage';
+import {
+  exportInspectionsToCSV,
+  getStoredInspections,
+  clearAllInspections,
+  type StoredScanRecord,
+} from '../services/storage';
+
+const API_BASE = (import.meta as any).env?.VITE_API_BASE_URL || '/api';
 
 export default function Reports() {
   const navigate = useNavigate();
@@ -25,245 +32,156 @@ export default function Reports() {
   const [filter, setFilter] = useState<'all' | 'compliant' | 'warning' | 'violation'>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
-  const loadStored = () => {
+  const loadReports = async () => {
+    const local = getStoredInspections();
+    if (local.length > 0) {
+      setReports(local);
+      setSelectedReport(local[0]);
+    }
+
+    // Also fetch any server-persisted scans from /api/history
     try {
-      const saved = localStorage.getItem('packcheck_scan_history');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setReports(parsed);
-          setSelectedReport(parsed[0]);
-          return;
+      const res = await fetch(`${API_BASE}/history`);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.scans) && data.scans.length > 0 && local.length === 0) {
+          const mapped = data.scans.map((s: any) => ({
+            id: s.id,
+            productName: s.productName,
+            brand: s.brand,
+            category: s.category,
+            score: s.score,
+            statusText:
+              s.compliance?.overallStatus === 'GREEN'
+                ? 'COMPLIANT'
+                : s.compliance?.overallStatus === 'YELLOW'
+                  ? 'NEEDS REVIEW'
+                  : 'NON-COMPLIANT',
+            timestamp: new Date(s.scannedAt).toLocaleString('en-IN', {
+              dateStyle: 'medium',
+              timeStyle: 'short',
+            }),
+            imageThumbnail: '',
+            geo: { district: 'Cloud Audit Record', evidenceHash: s.id },
+            fullData: s,
+          }));
+          setReports(mapped);
+          setSelectedReport(mapped[0]);
         }
       }
-      // Auto-load rich demo data so page is never empty and opens with 1-click ready data!
-      loadDemoReports();
     } catch {
-      loadDemoReports();
+      // Offline or server cold-starting; local records remain active
     }
   };
 
   useEffect(() => {
-    loadStored();
+    loadReports();
   }, []);
 
-  // 1-Click Demo Reports Loader
+  // Optional 1-Click Demo Reports Loader (Explicitly labeled as Demo Data)
   const loadDemoReports = () => {
     const demoItems = [
       {
         id: `DEMO-${Date.now()}-1`,
-        productName: 'Kissan Mixed Fruit Jam',
-        brand: 'Hindustan Unilever Ltd.',
-        category: 'Fruit Jams & Sweet Preserves',
-        score: 68,
-        statusText: 'PARTIALLY COMPLIANT',
-        timestamp: new Date(Date.now() - 3600000).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }),
-        imageThumbnail: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><rect width="100%" height="100%" fill="%23831843"/><text x="50%" y="45%" fill="%23F472B6" font-size="28" font-family="sans-serif" text-anchor="middle">🍓</text><text x="50%" y="75%" fill="%23FDF2F8" font-size="10" font-family="sans-serif" font-weight="bold" text-anchor="middle">KISSAN JAM</text></svg>',
+        isDemo: true,
+        productName: 'Mixed Fruit Jam (Demo Sample)',
+        brand: 'Demo FMCG Foods Ltd.',
+        category: 'Packaged Food',
+        score: 75,
+        statusText: 'NEEDS REVIEW',
+        timestamp: new Date(Date.now() - 3600000).toLocaleString('en-IN', {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        }),
+        imageThumbnail: '',
         geo: {
-          latitude: 26.4499,
-          longitude: 80.3319,
-          district: 'Kanpur (Enforcement Zone 4), Uttar Pradesh',
-          inspectorName: 'Inspector H. K. Nigam',
-          inspectorBadge: 'FSSAI-ENF-704',
-          evidenceHash: 'IND-FSS-7841B-2026',
+          district: 'Demo Benchmark • Kanpur',
+          evidenceHash: 'DEMO-PC-7841B',
         },
         fullData: {
-          brand: 'Hindustan Unilever Ltd.',
-          category: 'Fruit Jams & Sweet Preserves',
+          brand: 'Demo FMCG Foods Ltd.',
+          category: 'Packaged Food',
           fssaiLicense: '10013022001539',
           mrp: '₹ 145.00 (Incl. of all taxes)',
           netWeight: '500 g',
+          manufacturingDate: '08/2026',
+          expiryDate: 'Best Before 12 Months',
+          manufacturerAddress: 'Demo Food Park, Uttar Pradesh, India',
+          countryOfOrigin: 'India',
           verdict: {
-            title: 'HIGH SUGAR WARNING ⚠️',
-            subtext: 'Excessive Simple Sugar (54g / 100g). Exceeds ICMR-NIN recommended thresholds for children.',
-            color: '#f59e0b',
+            title: 'NEEDS REVIEW (DEMO DATA)',
+            subtext: 'High sugar advisory (54g/100g). Verify front-of-pack nutritional panel clarity.',
+            color: '#D97706',
             bgColor: 'rgba(245, 158, 11, 0.12)',
-            borderColor: '#f59e0b',
+            borderColor: '#F59E0B',
           },
           harmfulItems: [
-            { ingredient: 'High Simple Sugar (54g / 100g)', level: 'ADVISORY', problem: 'Elevated sugar content. Review against ICMR-NIN recommended thresholds.' },
-            { ingredient: 'Preservative (INS 211 Sodium Benzoate)', level: 'MODERATE', problem: 'Chemical antimicrobial preservative.' }
+            {
+              ingredient: 'High Simple Sugar (54g / 100g)',
+              level: 'ADVISORY',
+              problem: 'Elevated sugar content relative to ICMR-NIN dietary guidelines.',
+            },
           ],
           declarations: [
-            { name: 'Maximum Retail Price (MRP)', status: 'PASS', details: '₹145 printed with unit price ₹0.29/g' },
-            { name: 'Net Quantity', status: 'PASS', details: '500 g in standard metric SI units' },
-            { name: 'FSSAI 14-Digit License', status: 'PASS', details: 'FSSAI Lic. 10013022001539 verified' },
-            { name: 'Consumer Grievance Helpline', status: 'PASS', details: 'Toll-free 1800-10-22-221 declared' },
-          ]
-        }
-      },
-      {
-        id: `DEMO-${Date.now()}-1b`,
-        productName: 'Cadbury Choclairs / Caramel Toffee',
-        brand: 'Mondelez India Foods Pvt. Ltd.',
-        category: 'Sugar Confectionery & Candies',
-        score: 64,
-        statusText: 'ADVISORY ATTENTION',
-        timestamp: new Date(Date.now() - 5400000).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }),
-        imageThumbnail: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><rect width="100%" height="100%" fill="%234A044E"/><text x="50%" y="45%" fill="%23F43F5E" font-size="28" font-family="sans-serif" text-anchor="middle">🍬</text><text x="50%" y="75%" fill="%23FDF4FF" font-size="10" font-family="sans-serif" font-weight="bold" text-anchor="middle">TOFFEE</text></svg>',
-        geo: {
-          latitude: 26.4510,
-          longitude: 80.3325,
-          district: 'Kanpur (Enforcement Zone 4), Uttar Pradesh',
-          inspectorName: 'Inspector H. K. Nigam',
-          inspectorBadge: 'FSSAI-ENF-704',
-          evidenceHash: 'IND-FSS-5519D-2026',
+            { name: 'Maximum Retail Price (MRP)', status: 'PASS', details: '₹145.00 declared [LM Rule 6(1)(e)]' },
+            { name: 'Net Quantity', status: 'PASS', details: '500 g in standard metric units [LM Rule 6(1)(c)]' },
+            { name: 'FSSAI 14-Digit License', status: 'PASS', details: '10013022001539 verified [FSSAI Reg 5(7)]' },
+            { name: 'Consumer Care Contact', status: 'REVIEW', details: 'Verify email & toll-free number [LM Rule 6(2)]' },
+          ],
         },
-        fullData: {
-          brand: 'Mondelez India Foods Pvt. Ltd.',
-          category: 'Sugar Confectionery & Candies',
-          fssaiLicense: '10014022002711',
-          mrp: '₹ 50.00 (Incl. of taxes)',
-          netWeight: '200 g',
-          verdict: {
-            title: 'CONFECTIONERY ADVISORY • HFSS REVIEW 💡',
-            subtext: 'High simple sugars (62g/100g) and hydrogenated vegetable fat. Recommended for occasional consumption.',
-            color: '#fb923c',
-            bgColor: 'rgba(251, 146, 60, 0.12)',
-            borderColor: '#fb923c',
-          },
-          harmfulItems: [
-            { ingredient: 'Refined Sugar & Liquid Glucose (62%)', level: 'ADVISORY', problem: 'Rapid glycemic spike; tooth decay risk in young consumers.' },
-            { ingredient: 'Hydrogenated Vegetable Oil', level: 'MODERATE', problem: 'Contains elevated saturated fatty acids.' }
-          ],
-          declarations: [
-            { name: 'Maximum Retail Price (MRP)', status: 'PASS', details: '₹50.00 declared' },
-            { name: 'Net Quantity', status: 'PASS', details: '200 g standard metric' },
-            { name: 'FSSAI License', status: 'PASS', details: '10014022002711 verified' },
-            { name: 'Consumer Grievance Helpline', status: 'PASS', details: 'Toll-free 1800-22-7080' }
-          ]
-        }
       },
       {
         id: `DEMO-${Date.now()}-2`,
-        productName: 'Kurkure Masala Munch',
-        brand: 'PepsiCo India Holdings Pvt. Ltd.',
-        category: 'Extruded Savory Snack (Namkeen)',
-        score: 58,
-        statusText: 'ADVISORY ATTENTION',
-        timestamp: new Date(Date.now() - 7200000).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }),
-        imageThumbnail: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><rect width="100%" height="100%" fill="%237C2D12"/><text x="50%" y="45%" fill="%23FB923C" font-size="28" font-family="sans-serif" text-anchor="middle">🌶️</text><text x="50%" y="75%" fill="%23FFF7ED" font-size="10" font-family="sans-serif" font-weight="bold" text-anchor="middle">KURKURE</text></svg>',
-        geo: {
-          latitude: 26.4520,
-          longitude: 80.3340,
-          district: 'Kanpur (Enforcement Zone 4), Uttar Pradesh',
-          inspectorName: 'Inspector H. K. Nigam',
-          inspectorBadge: 'FSSAI-ENF-704',
-          evidenceHash: 'IND-FSS-9042C-2026',
-        },
-        fullData: {
-          brand: 'PepsiCo India Holdings Pvt. Ltd.',
-          category: 'Extruded Savory Snack (Namkeen)',
-          fssaiLicense: '10014064000435',
-          mrp: '₹ 20.00 (Incl. of all taxes)',
-          netWeight: '75 g',
-          verdict: {
-            title: 'NUTRITIONAL ADVISORY • HFSS REVIEW 💡',
-            subtext: 'Contains Palmolein oil and synthetic flavor enhancers (INS 627, 631). Review for front-of-pack HFSS clarity.',
-            color: '#fb923c',
-            bgColor: 'rgba(251, 146, 60, 0.12)',
-            borderColor: '#fb923c',
-          },
-          harmfulItems: [
-            { ingredient: 'Refined Palmolein Oil (48% Saturated Fat)', level: 'ADVISORY', problem: 'Elevated saturated fatty acids. Transparent front-of-pack labeling advised.' },
-            { ingredient: 'Flavor Enhancers (INS 627, INS 631)', level: 'MODERATE', problem: 'Disodium inosinate & guanylate appetite stimulants.' }
-          ],
-          declarations: [
-            { name: 'Maximum Retail Price (MRP)', status: 'PASS', details: '₹20.00 clearly legible' },
-            { name: 'Net Quantity', status: 'PASS', details: '75 g declared' },
-            { name: 'FSSAI License', status: 'PASS', details: 'License verified on PDP' },
-            { name: 'Consumer Care Contact', status: 'PASS', details: 'Helpline & email verified' }
-          ]
-        }
-      },
-      {
-        id: `DEMO-${Date.now()}-3`,
-        productName: 'Amul Pure Cow Desi Ghee',
-        brand: 'Amul (GCMMF)',
+        isDemo: true,
+        productName: 'Pure Cow Desi Ghee (Demo Sample)',
+        brand: 'Demo Dairy Cooperative',
         category: 'Dairy & Clarified Butter',
-        score: 94,
-        statusText: 'FULLY COMPLIANT',
-        timestamp: new Date(Date.now() - 14400000).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }),
-        imageThumbnail: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><rect width="100%" height="100%" fill="%2314532D"/><text x="50%" y="45%" fill="%234ADE80" font-size="28" font-family="sans-serif" text-anchor="middle">🧈</text><text x="50%" y="75%" fill="%23F0FDF4" font-size="10" font-family="sans-serif" font-weight="bold" text-anchor="middle">AMUL GHEE</text></svg>',
+        score: 96,
+        statusText: 'COMPLIANT',
+        timestamp: new Date(Date.now() - 7200000).toLocaleString('en-IN', {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        }),
+        imageThumbnail: '',
         geo: {
-          latitude: 26.4460,
-          longitude: 80.3290,
-          district: 'Kanpur (Enforcement Zone 4), Uttar Pradesh',
-          inspectorName: 'Inspector H. K. Nigam',
-          inspectorBadge: 'FSSAI-ENF-704',
-          evidenceHash: 'IND-FSS-1182A-2026',
+          district: 'Demo Benchmark • Lucknow',
+          evidenceHash: 'DEMO-PC-1182A',
         },
         fullData: {
-          brand: 'Gujarat Cooperative Milk Marketing Federation',
+          brand: 'Demo Dairy Cooperative',
           category: 'Dairy & Clarified Butter',
           fssaiLicense: '10012021000071',
           mrp: '₹ 320.00 (Incl. of all taxes)',
           netWeight: '500 ml',
+          manufacturingDate: '09/2026',
+          expiryDate: 'Best Before 9 Months',
+          manufacturerAddress: 'Demo Dairy Plant, Gujarat, India',
+          countryOfOrigin: 'India',
           verdict: {
-            title: 'AGMARK SPECIAL GRADE COMPLIANT ✅',
-            subtext: '100% pure milk fat. Zero adulteration, zero trans fat, AGMARK Certificate & FSSAI verified.',
-            color: '#22c55e',
-            bgColor: 'rgba(34, 197, 94, 0.12)',
-            borderColor: '#22c55e',
+            title: 'COMPLIANT & VERIFIED (DEMO DATA)',
+            subtext: 'All FSSAI (2020) and Legal Metrology (2011) declarations verified.',
+            color: '#16A34A',
+            bgColor: 'rgba(22, 163, 74, 0.10)',
+            borderColor: '#16A34A',
           },
           harmfulItems: [],
           declarations: [
-            { name: 'AGMARK Special Grade Grading', status: 'PASS', details: 'Baudouin test passed, Reichert-Meissl value verified' },
-            { name: 'Maximum Retail Price (MRP)', status: 'PASS', details: '₹320.00 inclusive of taxes' },
-            { name: 'FSSAI 14-Digit License', status: 'PASS', details: '10012021000071 printed clearly' },
-            { name: 'Customer Care Cell', status: 'PASS', details: 'Toll free 1800-258-3333' }
-          ]
-        }
-      },
-      {
-        id: `DEMO-${Date.now()}-4`,
-        productName: 'Bisleri Packaged Drinking Water',
-        brand: 'Bisleri International Pvt. Ltd.',
-        category: 'Packaged Drinking Water',
-        score: 98,
-        statusText: 'FULLY COMPLIANT',
-        timestamp: new Date(Date.now() - 28800000).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }),
-        imageThumbnail: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><rect width="100%" height="100%" fill="%230C4A6E"/><text x="50%" y="45%" fill="%2338BDF8" font-size="28" font-family="sans-serif" text-anchor="middle">💧</text><text x="50%" y="75%" fill="%23F0F9FF" font-size="10" font-family="sans-serif" font-weight="bold" text-anchor="middle">BISLERI</text></svg>',
-        geo: {
-          latitude: 26.4410,
-          longitude: 80.3210,
-          district: 'Kanpur (Enforcement Zone 4), Uttar Pradesh',
-          inspectorName: 'Inspector H. K. Nigam',
-          inspectorBadge: 'FSSAI-ENF-704',
-          evidenceHash: 'IND-FSS-4491F-2026',
+            { name: 'FSSAI 14-Digit License', status: 'PASS', details: '10012021000071 verified [FSSAI Reg 5(7)]' },
+            { name: 'Maximum Retail Price (MRP)', status: 'PASS', details: '₹320.00 incl. of all taxes [LM Rule 6(1)(e)]' },
+            { name: 'Net Quantity', status: 'PASS', details: '500 ml declared [LM Rule 6(1)(c)]' },
+            { name: 'Country of Origin', status: 'PASS', details: 'India [LM Rule 6(10)]' },
+          ],
         },
-        fullData: {
-          brand: 'Bisleri International Pvt. Ltd.',
-          category: 'Packaged Drinking Water',
-          fssaiLicense: '10013022001948',
-          mrp: '₹ 20.00 (Incl. of all taxes)',
-          netWeight: '1 Litre',
-          verdict: {
-            title: 'BIS IS 14543 CERTIFIED COMPLIANT ✅',
-            subtext: 'Mandatory ISI mark CM/L-0002159 verified with batch code and tamper-proof seal.',
-            color: '#38bdf8',
-            bgColor: 'rgba(56, 189, 248, 0.12)',
-            borderColor: '#38bdf8',
-          },
-          harmfulItems: [],
-          declarations: [
-            { name: 'BIS / ISI Standard Certification', status: 'PASS', details: 'Mandatory IS 14543 verified with CM/L license' },
-            { name: 'Net Quantity', status: 'PASS', details: '1 Litre in standard SI volume unit' },
-            { name: 'Ozonation & Mineralization', status: 'PASS', details: 'Declared on PDP' },
-            { name: 'Crush After Use Advisory', status: 'PASS', details: 'Recycling guideline present' }
-          ]
-        }
-      }
+      },
     ];
 
-    localStorage.setItem('packcheck_scan_history', JSON.stringify(demoItems));
     setReports(demoItems);
     setSelectedReport(demoItems[0]);
   };
 
   const handleClearAll = () => {
-    if (window.confirm('Are you sure you want to clear all inspection records?')) {
-      localStorage.removeItem('packcheck_scan_history');
+    if (window.confirm('Clear all saved scan reports from this browser?')) {
+      clearAllInspections();
       setReports([]);
       setSelectedReport(null);
     }
@@ -275,19 +193,18 @@ export default function Reports() {
     setReports(updated);
     localStorage.setItem('packcheck_scan_history', JSON.stringify(updated));
     if (selectedReport?.id === id) {
-      setSelectedReport(null);
+      setSelectedReport(updated[0] || null);
     }
   };
 
   const handleExportCSV = () => {
     if (reports.length === 0) {
-      alert('No inspection records to export. Click "Load Demo Reports" first!');
+      alert('No scan reports available to export.');
       return;
     }
     exportInspectionsToCSV(reports as StoredScanRecord[]);
   };
 
-  // Filtered list
   const filteredReports = reports.filter((r) => {
     const matchesSearch =
       r.productName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -295,64 +212,79 @@ export default function Reports() {
     if (!matchesSearch) return false;
 
     if (filter === 'compliant') return r.score >= 80;
-    if (filter === 'warning') return r.score >= 65 && r.score < 80;
-    if (filter === 'violation') return r.score < 65;
+    if (filter === 'warning') return r.score >= 50 && r.score < 80;
+    if (filter === 'violation') return r.score < 50;
     return true;
   });
 
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: '#090d16', color: '#f8fafc', padding: '24px 20px 80px', fontFamily: 'system-ui, sans-serif' }}>
-      
+    <div style={{ minHeight: '100vh', backgroundColor: 'var(--bg)', color: 'var(--text)', padding: '24px 20px 80px' }}>
       {/* Top Header */}
-      <div style={{ maxWidth: '1280px', margin: '0 auto 24px auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', borderBottom: '1px solid #1e293b', paddingBottom: '20px' }}>
+      <div
+        style={{
+          maxWidth: '1280px',
+          margin: '0 auto 24px auto',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '16px',
+          borderBottom: '1px solid var(--line)',
+          paddingBottom: '20px',
+        }}
+      >
         <div>
-          <span style={{ fontSize: '11px', fontWeight: 800, letterSpacing: '1.5px', color: '#38bdf8', textTransform: 'uppercase' }}>
-            REGULATORY HISTORY & EVIDENCE
+          <span
+            style={{
+              fontSize: '11px',
+              fontWeight: 800,
+              letterSpacing: '1.2px',
+              color: '#16A34A',
+              textTransform: 'uppercase',
+            }}
+          >
+            Scan History & Compliance Dossiers
           </span>
-          <h1 style={{ fontSize: '28px', fontWeight: 900, margin: '4px 0 2px 0', color: '#f8fafc' }}>
-            Inspection Reports Archive
+          <h1 style={{ fontSize: '28px', fontWeight: 800, margin: '4px 0 2px 0', color: 'var(--navy)' }}>
+            Packaging Compliance Reports
           </h1>
-          <p style={{ margin: 0, fontSize: '13px', color: '#94a3b8' }}>
-            Official digital audit trail of packaging compliance scores, flagged ingredients, and GPS timestamps.
+          <p style={{ margin: 0, fontSize: '13px', color: 'var(--muted)' }}>
+            Review past scanned products, filter by compliance status, and export audit-ready PDF or CSV reports.
           </p>
         </div>
 
-        {/* 1-Click Action Buttons */}
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
           <button
             onClick={loadDemoReports}
             style={{
               padding: '8px 14px',
-              backgroundColor: '#1e293b',
-              color: '#38bdf8',
-              border: '1px solid #334155',
+              backgroundColor: 'var(--surface)',
+              color: 'var(--navy)',
+              border: '1px solid var(--line)',
               borderRadius: '8px',
               fontSize: '12px',
               fontWeight: 700,
-              cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
-              gap: '6px'
+              gap: '6px',
             }}
-            title="1-Click Demo Reports Loader"
           >
-            <Sparkles size={14} /> ⚡ Load Demo Reports
+            <Sparkles size={14} color="#16A34A" /> Load Demo Samples
           </button>
 
           <button
             onClick={handleExportCSV}
             style={{
               padding: '8px 14px',
-              backgroundColor: '#1e293b',
-              color: '#4ade80',
-              border: '1px solid #334155',
+              backgroundColor: 'var(--surface)',
+              color: '#16A34A',
+              border: '1px solid var(--line)',
               borderRadius: '8px',
               fontSize: '12px',
               fontWeight: 700,
-              cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
-              gap: '6px'
+              gap: '6px',
             }}
           >
             <Download size={14} /> Export CSV
@@ -362,19 +294,18 @@ export default function Reports() {
             onClick={() => window.print()}
             style={{
               padding: '8px 14px',
-              backgroundColor: '#1e293b',
-              color: '#cbd5e1',
-              border: '1px solid #334155',
+              backgroundColor: '#101820',
+              color: '#FFFFFF',
+              border: 'none',
               borderRadius: '8px',
               fontSize: '12px',
               fontWeight: 700,
-              cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
-              gap: '6px'
+              gap: '6px',
             }}
           >
-            <Printer size={14} /> Print
+            <Printer size={14} /> Export PDF
           </button>
 
           {reports.length > 0 && (
@@ -382,16 +313,15 @@ export default function Reports() {
               onClick={handleClearAll}
               style={{
                 padding: '8px 12px',
-                backgroundColor: '#1e293b',
-                color: '#94a3b8',
-                border: '1px solid #334155',
+                backgroundColor: 'rgba(220, 38, 38, 0.08)',
+                color: '#DC2626',
+                border: '1px solid rgba(220, 38, 38, 0.25)',
                 borderRadius: '8px',
                 fontSize: '12px',
                 fontWeight: 700,
-                cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '5px'
+                gap: '5px',
               }}
             >
               <Trash2 size={13} /> Clear
@@ -402,179 +332,195 @@ export default function Reports() {
             onClick={() => navigate('/scanner')}
             style={{
               padding: '8px 16px',
-              backgroundColor: '#0284c7',
-              color: '#ffffff',
+              backgroundColor: '#16A34A',
+              color: '#FFFFFF',
               border: 'none',
               borderRadius: '8px',
               fontSize: '12px',
-              fontWeight: 800,
-              cursor: 'pointer',
+              fontWeight: 700,
               display: 'flex',
               alignItems: 'center',
-              gap: '6px'
+              gap: '6px',
             }}
           >
-            <Plus size={14} /> 📷 Scan New Label
+            <Plus size={14} /> New Scan
           </button>
         </div>
       </div>
 
       <div style={{ maxWidth: '1280px', margin: '0 auto' }}>
-
-        {/* 1-Click Filter Bar & Search */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '20px' }}>
-          
-          {/* Quick Filter Tabs */}
+        {/* Filter Pills & Search */}
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '12px',
+            marginBottom: '20px',
+          }}
+        >
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <button
-              onClick={() => setFilter('all')}
-              style={{
-                padding: '6px 14px',
-                borderRadius: '20px',
-                fontSize: '12px',
-                fontWeight: 700,
-                border: `1px solid ${filter === 'all' ? '#38bdf8' : '#334155'}`,
-                backgroundColor: filter === 'all' ? 'rgba(56, 189, 248, 0.15)' : '#0f172a',
-                color: filter === 'all' ? '#38bdf8' : '#94a3b8',
-                cursor: 'pointer'
-              }}
-            >
-              All Records ({reports.length})
-            </button>
-
-            <button
-              onClick={() => setFilter('compliant')}
-              style={{
-                padding: '6px 14px',
-                borderRadius: '20px',
-                fontSize: '12px',
-                fontWeight: 700,
-                border: `1px solid ${filter === 'compliant' ? '#4ade80' : '#334155'}`,
-                backgroundColor: filter === 'compliant' ? 'rgba(74, 222, 128, 0.15)' : '#0f172a',
-                color: filter === 'compliant' ? '#4ade80' : '#94a3b8',
-                cursor: 'pointer'
-              }}
-            >
-              🟢 Compliant ({reports.filter(r => r.score >= 80).length})
-            </button>
-
-            <button
-              onClick={() => setFilter('warning')}
-              style={{
-                padding: '6px 14px',
-                borderRadius: '20px',
-                fontSize: '12px',
-                fontWeight: 700,
-                border: `1px solid ${filter === 'warning' ? '#fbbf24' : '#334155'}`,
-                backgroundColor: filter === 'warning' ? 'rgba(251, 191, 36, 0.15)' : '#0f172a',
-                color: filter === 'warning' ? '#fbbf24' : '#94a3b8',
-                cursor: 'pointer'
-              }}
-            >
-              🟡 Warnings ({reports.filter(r => r.score >= 65 && r.score < 80).length})
-            </button>
-
-            <button
-              onClick={() => setFilter('violation')}
-              style={{
-                padding: '6px 14px',
-                borderRadius: '20px',
-                fontSize: '12px',
-                fontWeight: 700,
-                border: `1px solid ${filter === 'violation' ? '#fb923c' : '#334155'}`,
-                backgroundColor: filter === 'violation' ? 'rgba(251, 146, 60, 0.15)' : '#0f172a',
-                color: filter === 'violation' ? '#fb923c' : '#94a3b8',
-                cursor: 'pointer'
-              }}
-            >
-              🟠 Needs Review ({reports.filter(r => r.score < 65).length})
-            </button>
+            {[
+              { id: 'all', label: `All (${reports.length})`, color: '#16A34A' },
+              {
+                id: 'compliant',
+                label: `Compliant (${reports.filter((r) => r.score >= 80).length})`,
+                color: '#16A34A',
+              },
+              {
+                id: 'warning',
+                label: `Needs Review (${reports.filter((r) => r.score >= 50 && r.score < 80).length})`,
+                color: '#D97706',
+              },
+              {
+                id: 'violation',
+                label: `Non-Compliant (${reports.filter((r) => r.score < 50).length})`,
+                color: '#DC2626',
+              },
+            ].map((pill) => {
+              const active = filter === pill.id;
+              return (
+                <button
+                  key={pill.id}
+                  onClick={() => setFilter(pill.id as any)}
+                  style={{
+                    padding: '6px 14px',
+                    borderRadius: '999px',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    border: `1px solid ${active ? pill.color : 'var(--line)'}`,
+                    backgroundColor: active ? 'rgba(22, 163, 74, 0.10)' : 'var(--surface)',
+                    color: active ? pill.color : 'var(--muted)',
+                  }}
+                >
+                  {pill.label}
+                </button>
+              );
+            })}
           </div>
 
-          {/* Quick Search */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', backgroundColor: '#0f172a', border: '1px solid #334155', borderRadius: '8px', padding: '6px 12px' }}>
-            <Search size={14} color="#64748b" />
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              backgroundColor: 'var(--surface)',
+              border: '1px solid var(--line)',
+              borderRadius: '10px',
+              padding: '7px 12px',
+            }}
+          >
+            <Search size={14} color="var(--muted)" />
             <input
               type="text"
-              placeholder="Filter by product or brand..."
+              placeholder="Search product or brand..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              style={{ background: 'none', border: 'none', color: '#f8fafc', fontSize: '12px', outline: 'none', width: '180px' }}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: 'var(--text)',
+                fontSize: '12.5px',
+                outline: 'none',
+                width: '200px',
+              }}
             />
             {searchQuery && (
-              <button onClick={() => setSearchQuery('')} style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', fontSize: '11px' }}>✕</button>
+              <button
+                onClick={() => setSearchQuery('')}
+                style={{ background: 'none', border: 'none', color: 'var(--muted)', fontSize: '12px' }}
+              >
+                ✕
+              </button>
             )}
           </div>
         </div>
 
-        {/* Empty State with 1-Click Demo Loader */}
+        {/* Empty State */}
         {reports.length === 0 ? (
-          <div style={{ backgroundColor: '#0f172a', border: '1px dashed #334155', borderRadius: '16px', padding: '60px 20px', textAlign: 'center' }}>
-            <div style={{ fontSize: '46px', marginBottom: '12px' }}>📋</div>
-            <h2 style={{ fontSize: '20px', fontWeight: 800, color: '#f8fafc', margin: '0 0 6px 0' }}>
-              No Inspection Reports in Archive
+          <div
+            style={{
+              backgroundColor: 'var(--surface)',
+              border: '1.5px dashed var(--line)',
+              borderRadius: '16px',
+              padding: '56px 20px',
+              textAlign: 'center',
+            }}
+          >
+            <Shield size={42} color="#16A34A" style={{ marginBottom: '12px' }} />
+            <h2 style={{ fontSize: '20px', fontWeight: 800, color: 'var(--navy)', margin: '0 0 6px 0' }}>
+              No Scan Reports Saved Yet
             </h2>
-            <p style={{ margin: '0 auto 20px auto', fontSize: '13px', color: '#94a3b8', maxWidth: '480px' }}>
-              Scan product packages via the live camera or upload food labels to build an evidence archive. You can also load realistic sample records instantly.
+            <p style={{ margin: '0 auto 20px auto', fontSize: '13.5px', color: 'var(--muted)', maxWidth: '480px' }}>
+              Scan any packaged product in the Smart Scanner to generate a verified compliance dossier, or load sample reports to preview the format.
             </p>
             <div style={{ display: 'flex', justifyContent: 'center', gap: '12px', flexWrap: 'wrap' }}>
-              <button
-                onClick={loadDemoReports}
-                style={{
-                  padding: '11px 22px',
-                  backgroundColor: '#0284c7',
-                  color: '#ffffff',
-                  border: 'none',
-                  borderRadius: '10px',
-                  fontSize: '13px',
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  boxShadow: '0 4px 14px rgba(2, 132, 199, 0.3)'
-                }}
-              >
-                <Sparkles size={16} /> ⚡ Load Sample Reports (1-Click)
-              </button>
               <button
                 onClick={() => navigate('/scanner')}
                 style={{
                   padding: '11px 20px',
-                  backgroundColor: '#1e293b',
-                  color: '#38bdf8',
-                  border: '1px solid #334155',
+                  backgroundColor: '#16A34A',
+                  color: '#FFFFFF',
+                  border: 'none',
                   borderRadius: '10px',
                   fontSize: '13px',
                   fontWeight: 700,
-                  cursor: 'pointer'
                 }}
               >
-                Go to Live Scanner
+                Scan a Product Now
+              </button>
+              <button
+                onClick={loadDemoReports}
+                style={{
+                  padding: '11px 20px',
+                  backgroundColor: 'var(--surface2)',
+                  color: 'var(--navy)',
+                  border: '1px solid var(--line)',
+                  borderRadius: '10px',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                }}
+              >
+                Preview Demo Reports
               </button>
             </div>
           </div>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: selectedReport ? '1fr 440px' : '1fr', gap: '20px', alignItems: 'start' }}>
-            
-            {/* Reports List Table */}
-            <div style={{ backgroundColor: '#0d1527', border: '1px solid #1e293b', borderRadius: '14px', overflow: 'hidden' }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: selectedReport ? '1fr 450px' : '1fr',
+              gap: '20px',
+              alignItems: 'start',
+            }}
+          >
+            {/* Scan History Table */}
+            <div
+              style={{
+                backgroundColor: 'var(--surface)',
+                border: '1px solid var(--line)',
+                borderRadius: '16px',
+                overflow: 'hidden',
+                boxShadow: 'var(--shadow)',
+              }}
+            >
               <div style={{ overflowX: 'auto' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
                   <thead>
-                    <tr style={{ backgroundColor: '#131f37', color: '#94a3b8', borderBottom: '1px solid #1e293b' }}>
-                      <th style={{ padding: '12px 16px' }}>PRODUCT & BRAND</th>
-                      <th style={{ padding: '12px 16px' }}>COMPLIANCE SCORE</th>
-                      <th style={{ padding: '12px 16px' }}>LEGAL STATUS</th>
-                      <th style={{ padding: '12px 16px' }}>TIMESTAMP & STATION</th>
-                      <th style={{ padding: '12px 16px', textAlign: 'right' }}>ACTION</th>
+                    <tr style={{ backgroundColor: 'var(--surface2)', color: 'var(--muted)', borderBottom: '1px solid var(--line)' }}>
+                      <th style={{ padding: '12px 16px' }}>Product & Brand</th>
+                      <th style={{ padding: '12px 16px' }}>Score</th>
+                      <th style={{ padding: '12px 16px' }}>Status</th>
+                      <th style={{ padding: '12px 16px' }}>Scanned On</th>
+                      <th style={{ padding: '12px 16px', textAlign: 'right' }}>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
                     {filteredReports.map((item) => {
-                      const isHighRisk = item.score < 65;
-                      const isWarning = item.score >= 65 && item.score < 80;
-                      const scoreColor = isHighRisk ? '#f87171' : isWarning ? '#fbbf24' : '#4ade80';
+                      const isNonCompliant = item.score < 50;
+                      const isWarning = item.score >= 50 && item.score < 80;
+                      const scoreColor = isNonCompliant ? '#DC2626' : isWarning ? '#D97706' : '#16A34A';
                       const isSelected = selectedReport?.id === item.id;
 
                       return (
@@ -582,62 +528,75 @@ export default function Reports() {
                           key={item.id}
                           onClick={() => setSelectedReport(item)}
                           style={{
-                            borderBottom: '1px solid #1e293b',
+                            borderBottom: '1px solid var(--line)',
                             cursor: 'pointer',
-                            backgroundColor: isSelected ? 'rgba(56, 189, 248, 0.08)' : 'transparent',
-                            transition: 'background-color 0.15s'
+                            backgroundColor: isSelected ? 'rgba(22, 163, 74, 0.06)' : 'transparent',
                           }}
                         >
                           <td style={{ padding: '12px 16px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                              <img
-                                src={item.imageThumbnail}
-                                alt={item.productName}
-                                style={{ width: '42px', height: '42px', objectFit: 'cover', borderRadius: '8px', backgroundColor: '#020617', border: '1px solid #334155', flexShrink: 0 }}
-                              />
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                              {item.imageThumbnail && (
+                                <img
+                                  src={item.imageThumbnail}
+                                  alt={item.productName}
+                                  style={{
+                                    width: '40px',
+                                    height: '40px',
+                                    objectFit: 'cover',
+                                    borderRadius: '8px',
+                                    border: '1px solid var(--line)',
+                                  }}
+                                />
+                              )}
                               <div>
-                                <div style={{ fontWeight: 800, color: '#f8fafc', fontSize: '13px' }}>
-                                  {item.productName}
-                                </div>
-                                <div style={{ fontSize: '11px', color: '#64748b' }}>
-                                  {item.brand || item.fullData?.brand || 'FMCG Packaged Goods'}
+                                <div style={{ fontWeight: 700, color: 'var(--navy)' }}>{item.productName}</div>
+                                <div style={{ fontSize: '11.5px', color: 'var(--muted)' }}>
+                                  {item.brand || item.fullData?.brand || 'Packaged Commodity'}
                                 </div>
                               </div>
                             </div>
                           </td>
 
-                          <td style={{ padding: '12px 16px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                              <span style={{ fontWeight: 900, fontSize: '16px', color: scoreColor }}>
-                                {item.score}
-                              </span>
-                              <span style={{ fontSize: '11px', color: '#64748b' }}>/100</span>
-                            </div>
+                          <td style={{ padding: '12px 16px', fontWeight: 800, color: scoreColor }}>
+                            {item.score}/100
                           </td>
 
                           <td style={{ padding: '12px 16px' }}>
-                            <span style={{
-                              padding: '4px 10px',
-                              borderRadius: '12px',
-                              fontSize: '11px',
-                              fontWeight: 800,
-                              backgroundColor: `${scoreColor}15`,
-                              color: scoreColor,
-                              border: `1px solid ${scoreColor}30`,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px'
-                            }}>
-                              {isHighRisk ? <AlertCircle size={11} /> : isWarning ? <AlertTriangle size={11} /> : <CheckCircle2 size={11} />}
-                              {isHighRisk ? 'HIGH RISK' : isWarning ? 'WARNING' : 'COMPLIANT'}
+                            <span
+                              style={{
+                                padding: '3px 9px',
+                                borderRadius: '999px',
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                backgroundColor: isNonCompliant
+                                  ? 'rgba(220, 38, 38, 0.1)'
+                                  : isWarning
+                                    ? 'rgba(245, 158, 11, 0.14)'
+                                    : 'rgba(22, 163, 74, 0.12)',
+                                color: scoreColor,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                              }}
+                            >
+                              {isNonCompliant ? (
+                                <AlertCircle size={11} />
+                              ) : isWarning ? (
+                                <AlertTriangle size={11} />
+                              ) : (
+                                <CheckCircle2 size={11} />
+                              )}
+                              {isNonCompliant ? 'NON-COMPLIANT' : isWarning ? 'NEEDS REVIEW' : 'COMPLIANT'}
                             </span>
                           </td>
 
-                          <td style={{ padding: '12px 16px', fontSize: '11px', color: '#94a3b8' }}>
+                          <td style={{ padding: '12px 16px', fontSize: '11.5px', color: 'var(--muted)' }}>
                             <div>{item.timestamp}</div>
-                            <div style={{ color: '#38bdf8', display: 'flex', alignItems: 'center', gap: '3px', marginTop: '2px' }}>
-                              <MapPin size={10} /> {item.geo?.district || 'Kanpur Zone 4'}
-                            </div>
+                            {item.geo?.district && (
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '3px', marginTop: '2px' }}>
+                                <MapPin size={10} color="#16A34A" /> {item.geo.district}
+                              </div>
+                            )}
                           </td>
 
                           <td style={{ padding: '12px 16px', textAlign: 'right' }}>
@@ -647,14 +606,29 @@ export default function Reports() {
                                   e.stopPropagation();
                                   setSelectedReport(item);
                                 }}
-                                style={{ padding: '5px 9px', backgroundColor: '#1e293b', color: '#38bdf8', border: '1px solid #334155', borderRadius: '6px', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}
+                                style={{
+                                  padding: '5px 10px',
+                                  backgroundColor: 'var(--surface2)',
+                                  color: 'var(--navy)',
+                                  border: '1px solid var(--line)',
+                                  borderRadius: '6px',
+                                  fontSize: '11.5px',
+                                  fontWeight: 700,
+                                }}
                               >
-                                View ↗
+                                View
                               </button>
                               <button
                                 onClick={(e) => handleDeleteItem(item.id, e)}
-                                style={{ padding: '5px 8px', backgroundColor: 'transparent', color: '#64748b', border: '1px solid #334155', borderRadius: '6px', fontSize: '11px', cursor: 'pointer' }}
-                                title="Delete"
+                                style={{
+                                  padding: '5px 8px',
+                                  backgroundColor: 'transparent',
+                                  color: 'var(--muted)',
+                                  border: '1px solid var(--line)',
+                                  borderRadius: '6px',
+                                  fontSize: '11px',
+                                }}
+                                title="Delete report"
                               >
                                 ✕
                               </button>
@@ -668,85 +642,169 @@ export default function Reports() {
               </div>
             </div>
 
-            {/* 1-Click Detailed Inspection Panel */}
+            {/* Detailed Compliance Report Drawer */}
             {selectedReport && (
-              <div style={{ backgroundColor: '#0d1527', border: '1px solid #38bdf8', borderRadius: '14px', padding: '20px', position: 'sticky', top: '90px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', borderBottom: '1px solid #1e293b', paddingBottom: '12px' }}>
+              <div
+                style={{
+                  backgroundColor: 'var(--surface)',
+                  border: '1px solid #16A34A',
+                  borderRadius: '16px',
+                  padding: '20px',
+                  boxShadow: 'var(--shadow)',
+                  position: 'sticky',
+                  top: '84px',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    marginBottom: '12px',
+                    borderBottom: '1px solid var(--line)',
+                    paddingBottom: '10px',
+                  }}
+                >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <Shield size={16} color="#38bdf8" />
-                    <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: '#38bdf8' }}>Inspection Docket</h3>
+                    <Shield size={16} color="#16A34A" />
+                    <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: 'var(--navy)' }}>
+                      Compliance Audit Report
+                    </h3>
                   </div>
-                  <button onClick={() => setSelectedReport(null)} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', fontSize: '16px' }}>
+                  <button
+                    onClick={() => setSelectedReport(null)}
+                    style={{ background: 'none', border: 'none', color: 'var(--muted)', fontSize: '16px' }}
+                  >
                     <X size={16} />
                   </button>
                 </div>
 
-                <div style={{ textAlign: 'center', marginBottom: '12px' }}>
-                  <img
-                    src={selectedReport.imageThumbnail}
-                    alt={selectedReport.productName}
-                    style={{ width: '100%', maxHeight: '160px', objectFit: 'contain', backgroundColor: '#020617', borderRadius: '8px', border: '1px solid #334155', padding: '6px' }}
-                  />
-                </div>
+                {selectedReport.imageThumbnail && (
+                  <div style={{ textAlign: 'center', marginBottom: '12px' }}>
+                    <img
+                      src={selectedReport.imageThumbnail}
+                      alt={selectedReport.productName}
+                      style={{
+                        width: '100%',
+                        maxHeight: '150px',
+                        objectFit: 'contain',
+                        backgroundColor: 'var(--surface2)',
+                        borderRadius: '8px',
+                        border: '1px solid var(--line)',
+                      }}
+                    />
+                  </div>
+                )}
 
                 <div style={{ marginBottom: '12px' }}>
-                  <h4 style={{ margin: '0 0 2px 0', fontSize: '16px', fontWeight: 800, color: '#f8fafc' }}>
+                  <h4 style={{ margin: '0 0 2px 0', fontSize: '16px', fontWeight: 800, color: 'var(--navy)' }}>
                     {selectedReport.productName}
                   </h4>
-                  <div style={{ fontSize: '11px', color: '#94a3b8' }}>
+                  <div style={{ fontSize: '12px', color: 'var(--muted)' }}>
                     {selectedReport.brand || selectedReport.fullData?.brand} • {selectedReport.timestamp}
                   </div>
-                  <div style={{ fontSize: '10px', color: '#38bdf8', marginTop: '3px', fontFamily: 'monospace' }}>
-                    Evidence Hash: {selectedReport.geo?.evidenceHash || 'IND-FSS-2026-X8'}
+                  <div style={{ fontSize: '10.5px', color: '#16A34A', marginTop: '3px', fontFamily: 'monospace' }}>
+                    Audit ID: {selectedReport.geo?.evidenceHash || selectedReport.id}
                   </div>
                 </div>
 
-                {/* Verdict Card */}
+                {/* Extracted Key Metadata */}
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '1fr 1fr',
+                    gap: '6px',
+                    marginBottom: '12px',
+                    fontSize: '11.5px',
+                  }}
+                >
+                  <div style={{ padding: '7px 9px', backgroundColor: 'var(--surface2)', borderRadius: '6px' }}>
+                    <span style={{ color: 'var(--muted)' }}>Net Qty: </span>
+                    <strong>{selectedReport.fullData?.netWeight || 'Not detected'}</strong>
+                  </div>
+                  <div style={{ padding: '7px 9px', backgroundColor: 'var(--surface2)', borderRadius: '6px' }}>
+                    <span style={{ color: 'var(--muted)' }}>MRP: </span>
+                    <strong>{selectedReport.fullData?.mrp || 'Not detected'}</strong>
+                  </div>
+                  <div style={{ padding: '7px 9px', backgroundColor: 'var(--surface2)', borderRadius: '6px' }}>
+                    <span style={{ color: 'var(--muted)' }}>FSSAI: </span>
+                    <strong>{selectedReport.fullData?.fssaiLicense || 'Not detected'}</strong>
+                  </div>
+                  <div style={{ padding: '7px 9px', backgroundColor: 'var(--surface2)', borderRadius: '6px' }}>
+                    <span style={{ color: 'var(--muted)' }}>Expiry: </span>
+                    <strong>{selectedReport.fullData?.expiryDate || 'Not detected'}</strong>
+                  </div>
+                </div>
+
+                {/* Verdict Banner */}
                 {selectedReport.fullData?.verdict && (
-                  <div style={{
-                    padding: '10px 12px',
-                    borderRadius: '8px',
-                    backgroundColor: selectedReport.fullData.verdict.bgColor,
-                    border: `1px solid ${selectedReport.fullData.verdict.borderColor}`,
-                    marginBottom: '12px'
-                  }}>
-                    <div style={{ fontSize: '12px', fontWeight: 800, color: selectedReport.fullData.verdict.color, marginBottom: '2px' }}>
+                  <div
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      backgroundColor: selectedReport.fullData.verdict.bgColor,
+                      border: `1px solid ${selectedReport.fullData.verdict.borderColor}`,
+                      marginBottom: '12px',
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: '12px',
+                        fontWeight: 800,
+                        color: selectedReport.fullData.verdict.color,
+                        marginBottom: '2px',
+                      }}
+                    >
                       {selectedReport.fullData.verdict.title}
                     </div>
-                    <div style={{ fontSize: '11px', color: '#cbd5e1', lineHeight: '1.4' }}>
+                    <div style={{ fontSize: '11.5px', color: 'var(--text)' }}>
                       {selectedReport.fullData.verdict.subtext}
                     </div>
                   </div>
                 )}
 
-                {/* Flagged Harmful Items */}
-                {selectedReport.fullData?.harmfulItems && selectedReport.fullData.harmfulItems.length > 0 && (
-                  <div style={{ marginBottom: '12px' }}>
-                    <div style={{ fontSize: '11px', fontWeight: 800, color: '#f87171', textTransform: 'uppercase', marginBottom: '4px' }}>
-                      ⚠️ Flagged Additives / High-Risk Ingredients:
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                      {selectedReport.fullData.harmfulItems.map((h: any, idx: number) => (
-                        <div key={idx} style={{ backgroundColor: '#020617', padding: '6px 8px', borderRadius: '6px', border: '1px solid #1e293b', fontSize: '11px' }}>
-                          <span style={{ fontWeight: 700, color: '#fca5a5' }}>{h.ingredient}: </span>
-                          <span style={{ color: '#94a3b8' }}>{h.problem}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Declarations Checklist */}
+                {/* Regulatory Checklist */}
                 {selectedReport.fullData?.declarations && (
-                  <div>
-                    <div style={{ fontSize: '11px', fontWeight: 800, color: '#38bdf8', textTransform: 'uppercase', marginBottom: '4px' }}>
-                      Mandatory Declarations Audit:
+                  <div style={{ marginBottom: '12px' }}>
+                    <div
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: 800,
+                        color: 'var(--navy)',
+                        textTransform: 'uppercase',
+                        marginBottom: '6px',
+                      }}
+                    >
+                      Regulatory Verification Checklist:
                     </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', maxHeight: '220px', overflowY: 'auto' }}>
                       {selectedReport.fullData.declarations.map((d: any, idx: number) => (
-                        <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#020617', padding: '5px 8px', borderRadius: '6px', fontSize: '11px' }}>
-                          <span style={{ color: '#cbd5e1' }}>{d.name}</span>
-                          <span style={{ fontSize: '9px', fontWeight: 800, color: d.status === 'PASS' ? '#4ade80' : '#fbbf24' }}>
+                        <div
+                          key={idx}
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            backgroundColor: 'var(--surface2)',
+                            padding: '6px 9px',
+                            borderRadius: '6px',
+                            fontSize: '11.5px',
+                            gap: '8px',
+                          }}
+                        >
+                          <span style={{ color: 'var(--text)' }}>{d.name}</span>
+                          <span
+                            style={{
+                              fontSize: '10px',
+                              fontWeight: 800,
+                              color:
+                                d.status === 'PASS' || d.status === 'Verified'
+                                  ? '#16A34A'
+                                  : d.status === 'REVIEW' || d.status === 'Unclear' || d.status === 'Exempt'
+                                    ? '#D97706'
+                                    : '#DC2626',
+                            }}
+                          >
                             {d.status}
                           </span>
                         </div>
@@ -755,35 +813,71 @@ export default function Reports() {
                   </div>
                 )}
 
-                {/* Action button in drawer */}
-                <button
-                  onClick={() => navigate('/scanner')}
+                {/* Official Disclaimer */}
+                <div
                   style={{
-                    width: '100%',
-                    marginTop: '14px',
-                    padding: '9px',
-                    backgroundColor: '#1e293b',
-                    color: '#38bdf8',
-                    border: '1px solid #334155',
+                    padding: '9px 10px',
                     borderRadius: '8px',
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    cursor: 'pointer',
+                    backgroundColor: 'var(--surface2)',
+                    fontSize: '10.5px',
+                    color: 'var(--muted)',
                     display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px'
+                    gap: '6px',
+                    alignItems: 'flex-start',
+                    marginBottom: '12px',
                   }}
                 >
-                  <ExternalLink size={13} /> Re-Examine in Scanner
-                </button>
+                  <Info size={14} style={{ shrink: 0, marginTop: '1px' }} />
+                  <span>
+                    Disclaimer: Generated via AI label extraction and rule-based verification under FSSAI (2020) & Legal Metrology (2011). Unscanned label panels may appear as not detected. Informational audit aid only.
+                  </span>
+                </div>
+
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    onClick={() => window.print()}
+                    style={{
+                      flex: 1,
+                      padding: '9px',
+                      backgroundColor: '#16A34A',
+                      color: '#FFFFFF',
+                      border: 'none',
+                      borderRadius: '8px',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '5px',
+                    }}
+                  >
+                    <Printer size={13} /> Print / PDF
+                  </button>
+                  <button
+                    onClick={() => navigate('/scanner')}
+                    style={{
+                      flex: 1,
+                      padding: '9px',
+                      backgroundColor: 'var(--surface2)',
+                      color: 'var(--navy)',
+                      border: '1px solid var(--line)',
+                      borderRadius: '8px',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '5px',
+                    }}
+                  >
+                    <ExternalLink size={13} /> New Scan
+                  </button>
+                </div>
               </div>
             )}
-
           </div>
         )}
       </div>
-
     </div>
   );
 }
