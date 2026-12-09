@@ -1,9 +1,5 @@
-// PackCheck AI - Offline Support, Geo-Tagging & Sync Manager
-// Enables rural enforcement officers with poor connectivity to:
-// 1. Cache all packaging scans locally
-// 2. Automatically geo-tag inspections with GPS, District, and Inspector ID
-// 3. Generate tamper-evident digital evidence hashes
-// 4. Queue scans for cloud sync upon internet reconnection
+// PackCheck AI - Offline-First Scan Queue, Explicit-Permission Geo-Tagging & Sync Manager
+import { analyzeProductPackaging } from './analyzer';
 
 export interface GeoInspectionData {
   latitude: number;
@@ -17,12 +13,14 @@ export interface GeoInspectionData {
   stationName: string;
   evidenceHash: string;
   timestampISO: string;
+  permissionGranted?: boolean;
 }
 
 export interface StoredScanRecord {
   id: string;
   productName: string;
   brand: string;
+  category?: string;
   score: number;
   statusText: string;
   timestamp: string;
@@ -32,8 +30,18 @@ export interface StoredScanRecord {
   fullData: any;
 }
 
+export interface OfflinePendingItem {
+  id: string;
+  imageDataUrl: string;
+  fileName: string;
+  language: string;
+  coords: { lat: number; lng: number; district?: string } | null;
+  createdAt: string;
+}
+
 const STORAGE_KEY = 'packcheck_scan_history';
 const PENDING_SYNC_KEY = 'packcheck_pending_sync';
+const OFFLINE_QUEUE_KEY = 'packcheck_offline_raw_queue';
 const INSPECTOR_KEY = 'packcheck_inspector_profile';
 
 // Generate a tamper-evident digital evidence hash
@@ -49,7 +57,42 @@ export function generateEvidenceHash(productName: string, timestamp: string, coo
   return `IND-FSS-${hex}-${Date.now().toString().slice(-4)}`;
 }
 
-// Get or set default Inspector Profile
+// Explicit user-permission geolocation helper
+export async function requestUserLocationWithPermission(): Promise<{
+  granted: boolean;
+  lat: number;
+  lng: number;
+  accuracyMeters?: number;
+  error?: string;
+}> {
+  if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+    return { granted: false, lat: 0, lng: 0, error: 'Geolocation is not supported on this device.' };
+  }
+
+  return new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        resolve({
+          granted: true,
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracyMeters: Math.round(pos.coords.accuracy),
+        });
+      },
+      (err) => {
+        resolve({
+          granted: false,
+          lat: 0,
+          lng: 0,
+          error: err.message || 'Location permission denied by user.',
+        });
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
+    );
+  });
+}
+
+// Get or set Inspector / User Profile
 export function getInspectorProfile(): { name: string; badge: string; station: string } {
   try {
     const saved = localStorage.getItem(INSPECTOR_KEY);
@@ -58,9 +101,9 @@ export function getInspectorProfile(): { name: string; badge: string; station: s
     // fallback
   }
   return {
-    name: 'Inspector H. K. Nigam',
-    badge: 'FSSAI-ENF-704',
-    station: 'Central Consumer Protection Unit, Kanpur Division',
+    name: 'Field Auditor',
+    badge: 'PC-2026-IND',
+    station: 'PackCheck Compliance Unit',
   };
 }
 
@@ -68,11 +111,45 @@ export function saveInspectorProfile(profile: { name: string; badge: string; sta
   localStorage.setItem(INSPECTOR_KEY, JSON.stringify(profile));
 }
 
-// Save Scan to Local History & Offline Queue
+// Queue a raw image scan locally when offline
+export function queueOfflineImageScan(
+  imageDataUrl: string,
+  fileName: string,
+  language = 'English',
+  coords: { lat: number; lng: number; district?: string } | null = null
+): OfflinePendingItem {
+  const item: OfflinePendingItem = {
+    id: `OFFLINE-${Date.now()}`,
+    imageDataUrl,
+    fileName,
+    language,
+    coords,
+    createdAt: new Date().toISOString(),
+  };
+
+  try {
+    const existing: OfflinePendingItem[] = JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]');
+    localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify([item, ...existing.slice(0, 19)]));
+  } catch (e) {
+    console.warn('Offline queue storage limit reached:', e);
+  }
+
+  return item;
+}
+
+export function getOfflineQueuedItems(): OfflinePendingItem[] {
+  try {
+    return JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]');
+  } catch {
+    return [];
+  }
+}
+
+// Save Completed Scan to Local History
 export function saveInspectionRecord(
   productData: any,
   imageThumbnail: string,
-  coords: { lat: number; lng: number; district?: string }
+  coords?: { lat: number; lng: number; district?: string } | null
 ): StoredScanRecord {
   const profile = getInspectorProfile();
   const timestamp = new Date().toLocaleDateString('en-IN', {
@@ -83,30 +160,44 @@ export function saveInspectionRecord(
     minute: '2-digit',
   });
 
-  const coordStr = `${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}`;
-  const evidenceHash = generateEvidenceHash(productData.productName, timestamp, coordStr);
+  const hasCoords = Boolean(coords && (coords.lat !== 0 || coords.lng !== 0));
+  const lat = hasCoords ? coords!.lat : 0;
+  const lng = hasCoords ? coords!.lng : 0;
+  const coordStr = hasCoords ? `${lat.toFixed(4)}, ${lng.toFixed(4)}` : 'Location Not Shared';
+  const evidenceHash = generateEvidenceHash(productData.productName || 'Product', timestamp, coordStr);
 
   const geo: GeoInspectionData = {
-    latitude: coords.lat,
-    longitude: coords.lng,
-    district: coords.district || 'Kanpur',
-    state: 'Uttar Pradesh',
+    latitude: lat,
+    longitude: lng,
+    district: coords?.district || (hasCoords ? 'GPS Tagged' : 'Not Shared'),
+    state: 'India',
     country: 'India',
     inspectorName: profile.name,
     inspectorBadge: profile.badge,
     stationName: profile.station,
     evidenceHash,
     timestampISO: new Date().toISOString(),
+    permissionGranted: hasCoords,
   };
 
   const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+  const numericScore = typeof productData.score === 'number' ? productData.score : 0;
+  const overallStatus = productData.compliance?.overallStatus;
+
+  const statusText =
+    overallStatus === 'GREEN' || numericScore >= 80
+      ? 'COMPLIANT'
+      : overallStatus === 'YELLOW' || numericScore >= 50
+        ? 'NEEDS REVIEW'
+        : 'NON-COMPLIANT';
 
   const newRecord: StoredScanRecord = {
-    id: Date.now().toString(),
+    id: productData.id || Date.now().toString(),
     productName: productData.productName || 'Unknown Product',
     brand: productData.brand || 'Unspecified Brand',
-    score: productData.score || 50,
-    statusText: productData.score >= 80 ? 'COMPLIANT' : productData.score >= 60 ? 'PARTIAL' : 'HIGH RISK',
+    category: productData.category || 'Packaged Commodity',
+    score: numericScore,
+    statusText,
     timestamp,
     imageThumbnail,
     syncStatus: isOnline ? 'SYNCED' : 'PENDING_OFFLINE',
@@ -116,13 +207,15 @@ export function saveInspectionRecord(
 
   try {
     const existing: StoredScanRecord[] = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
-    const updated = [newRecord, ...existing.slice(0, 49)]; // store up to 50 records
+    const updated = [newRecord, ...existing.filter((r) => r.id !== newRecord.id).slice(0, 49)];
     localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
 
     if (!isOnline) {
       const pending: string[] = JSON.parse(localStorage.getItem(PENDING_SYNC_KEY) || '[]');
-      pending.push(newRecord.id);
-      localStorage.setItem(PENDING_SYNC_KEY, JSON.stringify(pending));
+      if (!pending.includes(newRecord.id)) {
+        pending.push(newRecord.id);
+        localStorage.setItem(PENDING_SYNC_KEY, JSON.stringify(pending));
+      }
     }
   } catch (e) {
     console.warn('Storage quota limit reached:', e);
@@ -141,37 +234,90 @@ export function getStoredInspections(): StoredScanRecord[] {
   }
 }
 
-// Get offline pending sync count
+export function deleteInspectionRecord(id: string): void {
+  try {
+    const existing = getStoredInspections().filter((r) => r.id !== id);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(existing));
+  } catch {
+    // ignore
+  }
+}
+
+export function clearAllInspections(): void {
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(PENDING_SYNC_KEY);
+    localStorage.removeItem(OFFLINE_QUEUE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+// Get offline pending sync count (includes both metadata records and queued offline images)
 export function getPendingSyncCount(): number {
   try {
-    const data = localStorage.getItem(PENDING_SYNC_KEY);
-    return data ? JSON.parse(data).length : 0;
+    const pendingIds: string[] = JSON.parse(localStorage.getItem(PENDING_SYNC_KEY) || '[]');
+    const rawQueue: OfflinePendingItem[] = getOfflineQueuedItems();
+    return pendingIds.length + rawQueue.length;
   } catch {
     return 0;
   }
 }
 
-// Sync all offline scans
-export async function syncOfflineScans(): Promise<{ syncedCount: number }> {
+// Real Synchronization when Internet Returns: processes queued offline scans via /api/analyze
+export async function syncOfflineScans(): Promise<{ syncedCount: number; failedCount: number }> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return { syncedCount: 0, failedCount: 0 };
+  }
+
+  let syncedCount = 0;
+  let failedCount = 0;
+
+  // 1. Process raw offline image queue through backend /api/analyze
+  const rawQueue = getOfflineQueuedItems();
+  const remainingQueue: OfflinePendingItem[] = [];
+
+  for (const item of rawQueue) {
+    try {
+      const result = await analyzeProductPackaging(
+        item.imageDataUrl,
+        item.fileName,
+        undefined,
+        undefined,
+        item.language,
+        item.coords ? { lat: item.coords.lat, lng: item.coords.lng } : null
+      );
+      if (!result.error) {
+        saveInspectionRecord(result, item.imageDataUrl, item.coords);
+        syncedCount += 1;
+      } else {
+        failedCount += 1;
+      }
+    } catch {
+      remainingQueue.push(item);
+      failedCount += 1;
+    }
+  }
+
+  localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(remainingQueue));
+
+  // 2. Mark any legacy metadata-only pending records as synced
   try {
     const pendingIds: string[] = JSON.parse(localStorage.getItem(PENDING_SYNC_KEY) || '[]');
-    if (pendingIds.length === 0) return { syncedCount: 0 };
-
-    const records: StoredScanRecord[] = getStoredInspections();
-    const updated = records.map((rec) => {
-      if (pendingIds.includes(rec.id)) {
-        return { ...rec, syncStatus: 'SYNCED' as const };
-      }
-      return rec;
-    });
-
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-    localStorage.removeItem(PENDING_SYNC_KEY);
-
-    return { syncedCount: pendingIds.length };
+    if (pendingIds.length > 0) {
+      const records = getStoredInspections();
+      const updated = records.map((rec) =>
+        pendingIds.includes(rec.id) ? { ...rec, syncStatus: 'SYNCED' as const } : rec
+      );
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+      localStorage.removeItem(PENDING_SYNC_KEY);
+      syncedCount += pendingIds.length;
+    }
   } catch {
-    return { syncedCount: 0 };
+    // ignore
   }
+
+  return { syncedCount, failedCount };
 }
 
 // Export inspections as CSV
