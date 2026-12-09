@@ -7,11 +7,13 @@ import {
   Scan,
   Shield,
   Zap,
-  Clock,
-  AlertTriangle,
-  UserX,
-  TrendingDown,
-  Search,
+  Scale,
+  WifiOff,
+  Globe,
+  Cpu,
+  Camera,
+  BarChart3,
+  FileCheck2,
   type LucideIcon,
 } from 'lucide-react';
 import type { NavigateFunction } from 'react-router-dom';
@@ -21,93 +23,66 @@ interface HomeProps {
   loadSample: (index: number) => void;
 }
 
-interface ProblemItem {
-  title: string;
-  body: string;
-  Icon: LucideIcon;
-}
-
-const PROBLEMS: ProblemItem[] = [
-  {
-    title: 'Manual Verification',
-    body: 'Inspecting every field by hand takes time.',
-    Icon: Clock,
-  },
-  {
-    title: 'Missing Declarations',
-    body: 'Important fields can be overlooked.',
-    Icon: AlertTriangle,
-  },
-  {
-    title: 'Human Error',
-    body: 'Repeated checks can introduce inconsistency.',
-    Icon: UserX,
-  },
-  {
-    title: 'Time-Consuming',
-    body: 'Large product volumes need faster triage.',
-    Icon: TrendingDown,
-  },
-];
-
-type StepItem = [string, string, LucideIcon, string];
+type StepItem = [string, string, string, LucideIcon, string];
 
 const STEPS: StepItem[] = [
-  ['01', 'Upload Label', UploadCloud, '/scanner'],
-  ['02', 'Extract with OCR', Search, '/scanner'],
-  ['03', 'Validate Rules', CheckSquare, '/rules'],
-  ['04', 'Generate Report', FileTextIcon, '/reports'],
+  ['01', 'Upload or Capture', 'Snap a packaged product label via camera or drag-and-drop image.', UploadCloud, '/scanner'],
+  ['02', 'AI + OCR Extraction', 'Validate image quality and extract visible declarations with evidence.', Scan, '/scanner'],
+  ['03', 'Rule-Based Audit', 'Verify FSSAI (2020) & Legal Metrology (2011) rules with exemptions.', Scale, '/rules'],
+  ['04', 'Compliance Dossier', 'View Green/Yellow/Red results in English or Hindi & export PDF.', FileTextIcon, '/reports'],
 ];
 
 export default function Home({ nav, loadSample }: HomeProps) {
   return (
     <main>
+      {/* HERO SECTION */}
       <section className="hero">
         <div className="hero-copy">
           <div className="eyebrow">
-            <span className="pulse" /> AI + OCR + Rule Engine
+            <span className="pulse" /> Smart Packaging Intelligence & Compliance Platform
           </div>
           <h1>
-            AI-Powered <span>Packaged Label</span> Compliance Scanner
+            Verify Every <span>Packaged Label</span> with AI & Regulatory Precision
           </h1>
           <p>
-            Scan product labels, extract visible declarations, detect potential issues, and generate an
-            intelligent compliance report in seconds.
+            PackCheck AI extracts visible packaging declarations using Gemini Vision and verifies them against
+            <strong> FSSAI (2020)</strong> and <strong>Legal Metrology (2011)</strong> rules—without AI guesswork.
           </p>
           <div className="hero-buttons">
             <button className="primary" onClick={() => nav('/scanner')}>
-              Scan Product <ArrowRight size={18} />
+              Start Scanning <ArrowRight size={18} />
             </button>
             <button className="secondary" onClick={() => loadSample(1)}>
-              View Live Demo
+              Preview Sample Audit
             </button>
           </div>
           <div className="trust">
             <span>
-              <Shield /> OCR Powered
+              <Shield /> Separated AI & Rule Engine
             </span>
             <span>
-              <Zap /> AI Assisted
+              <Zap /> All Packaged Categories
             </span>
             <span>
-              <CheckSquare /> Rule-Based
+              <WifiOff /> Offline-First Rural Sync
             </span>
             <span>
-              <FileTextIcon /> Instant Report
+              <Globe /> Hindi & English Support
             </span>
           </div>
         </div>
 
-        {/* CLICKABLE & STYLED HERO CARD */}
-        <div 
-          className="hero-card interactive-card" 
+        {/* INTERACTIVE HERO PREVIEW CARD */}
+        <div
+          className="hero-card interactive-card"
           onClick={() => nav('/scanner')}
-          title="Click to start Scanning"
+          title="Click to open Smart Scanner"
           role="button"
           tabIndex={0}
+          style={{ cursor: 'pointer' }}
         >
           <div className="scan-top">
-            <span>LIVE ANALYSIS</span>
+            <span>DETERMINISTIC COMPLIANCE ENGINE</span>
             <span className="online">
               <i /> Ready
             </span>
@@ -115,214 +90,206 @@ export default function Home({ nav, loadSample }: HomeProps) {
 
           <div className="mock-label">
             <div className="label-header">
-              <div className="rice-badge">B</div>
+              <div className="rice-badge">P</div>
               <div className="label-meta">
-                <span className="brand-tag">PREMIUM</span>
-                <h4 className="product-title">BASMATI RICE</h4>
-                <small>Long Grain • Aromatic</small>
+                <span className="brand-tag" style={{ fontSize: '11px', fontWeight: 800, color: '#16A34A' }}>
+                  PACKAGED COMMODITY
+                </span>
+                <h4 className="product-title" style={{ margin: '2px 0', fontSize: '20px', color: '#101820' }}>
+                  LABEL AUDIT PREVIEW
+                </h4>
+                <small>FSSAI 2020 + Legal Metrology 2011</small>
               </div>
             </div>
 
             <div className="scan-ring">
-              <Scan size={32} />
+              <Scan size={30} />
             </div>
 
-            {/* OCR Detection Highlights */}
             <div className="box one">
-              Product Name <em>98%</em>
+              MRP & Net Qty <em>VERIFIED</em>
             </div>
             <div className="box two">
-              MRP ₹240 <em>99%</em>
+              Consumer Care <em>REVIEW</em>
             </div>
             <div className="box three">
-              Net Qty 1kg <em>96%</em>
+              FSSAI 14-Digit <em>VERIFIED</em>
             </div>
           </div>
 
           <div className="score-mini">
             <div>
-              <small>COMPLIANCE SCORE</small>
+              <small>APPLICABLE RULE SCORE</small>
               <strong>
-                82<span>/100</span>
+                88<span>/100</span>
               </strong>
             </div>
-            <span className="status warning">Partially Compliant</span>
+            <span className="status warning">1 Declaration Needs Review</span>
           </div>
         </div>
       </section>
 
-      {/* ⚡ 1-CLICK QUICK ACCESS HUB TO ALL PAGES */}
-      <section className="section" style={{ paddingTop: '0', paddingBottom: '30px' }}>
-        <div style={{
-          backgroundColor: '#0d1527',
-          border: '1px solid #1e293b',
-          borderRadius: '16px',
-          padding: '24px',
-          boxShadow: '0 8px 30px rgba(0,0,0,0.2)'
-        }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
-            <div>
-              <span style={{ fontSize: '11px', fontWeight: 800, letterSpacing: '1px', color: '#38bdf8', textTransform: 'uppercase' }}>
-                ⚡ 1-CLICK SYSTEM MODULES
-              </span>
-              <h3 style={{ margin: '2px 0 0', fontSize: '18px', fontWeight: 800, color: '#f8fafc' }}>
-                Directly Open Any Page in 1 Click
-              </h3>
-            </div>
-            <span style={{ fontSize: '12px', color: '#94a3b8' }}>Instant One-Touch Navigation</span>
+      {/* QUICK WORKSPACE NAVIGATION */}
+      <section className="section" style={{ paddingTop: '0', paddingBottom: '36px' }}>
+        <div
+          style={{
+            backgroundColor: 'var(--surface)',
+            border: '1px solid var(--line)',
+            borderRadius: '18px',
+            padding: '24px',
+            boxShadow: 'var(--shadow)',
+          }}
+        >
+          <div style={{ marginBottom: '16px' }}>
+            <span className="eyebrow">Platform Modules</span>
+            <h3 style={{ margin: '4px 0 0', fontSize: '19px', fontWeight: 800, color: 'var(--navy)' }}>
+              Explore PackCheck AI Capabilities
+            </h3>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
-            <div
-              onClick={() => nav('/scanner')}
-              style={{
-                backgroundColor: '#070e1c',
-                border: '1px solid rgba(56, 189, 248, 0.4)',
-                borderRadius: '12px',
-                padding: '16px',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              <div style={{ fontSize: '24px', marginBottom: '6px' }}>📷</div>
-              <div style={{ fontSize: '15px', fontWeight: 800, color: '#38bdf8' }}>AI Scanner</div>
-              <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '2px' }}>Live camera & instant presets</div>
-            </div>
-
-            <div
-              onClick={() => nav('/reports')}
-              style={{
-                backgroundColor: '#070e1c',
-                border: '1px solid rgba(74, 222, 128, 0.4)',
-                borderRadius: '12px',
-                padding: '16px',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              <div style={{ fontSize: '24px', marginBottom: '6px' }}>📋</div>
-              <div style={{ fontSize: '15px', fontWeight: 800, color: '#4ade80' }}>Inspection Reports</div>
-              <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '2px' }}>Audit dockets & CSV export</div>
-            </div>
-
-            <div
-              onClick={() => nav('/rules')}
-              style={{
-                backgroundColor: '#070e1c',
-                border: '1px solid rgba(251, 191, 36, 0.4)',
-                borderRadius: '12px',
-                padding: '16px',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              <div style={{ fontSize: '24px', marginBottom: '6px' }}>⚖️</div>
-              <div style={{ fontSize: '15px', fontWeight: 800, color: '#fbbf24' }}>Statutory Rules</div>
-              <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '2px' }}>FSSAI 2020 & Metrology laws</div>
-            </div>
-
-            <div
-              onClick={() => nav('/dashboard')}
-              style={{
-                backgroundColor: '#070e1c',
-                border: '1px solid rgba(129, 140, 248, 0.4)',
-                borderRadius: '12px',
-                padding: '16px',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              <div style={{ fontSize: '24px', marginBottom: '6px' }}>📊</div>
-              <div style={{ fontSize: '15px', fontWeight: 800, color: '#818cf8' }}>Analytics Dashboard</div>
-              <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '2px' }}>Compliance KPIs & Pareto rankings</div>
-            </div>
-
-            <div
-              onClick={() => nav('/about')}
-              style={{
-                backgroundColor: '#070e1c',
-                border: '1px solid rgba(148, 163, 184, 0.4)',
-                borderRadius: '12px',
-                padding: '16px',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              <div style={{ fontSize: '24px', marginBottom: '6px' }}>ℹ️</div>
-              <div style={{ fontSize: '15px', fontWeight: 800, color: '#cbd5e1' }}>About & Team</div>
-              <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '2px' }}>Architecture & TechVortex roadmap</div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* THE PROBLEM SECTION */}
-      <section className="section">
-        <div className="section-head">
-          <div>
-            <span className="eyebrow">THE PROBLEM</span>
-            <h2>Why label compliance matters</h2>
-          </div>
-          <p>Manual verification can be slow, inconsistent, and difficult to scale across thousands of packaged products.</p>
-        </div>
-        <div className="grid4">
-          {PROBLEMS.map(({ title, body, Icon }) => (
-            <div 
-              className="card" 
-              key={title}
-              onClick={() => nav('/scanner')}
-              style={{ cursor: 'pointer' }}
-              title="Click to scan product"
-              role="button"
-              tabIndex={0}
-            >
-              <div className="feature-icon">
-                <Icon size={20} />
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px' }}>
+            {[
+              {
+                title: 'Smart Scanner',
+                desc: 'Camera, upload, image validation & offline queue',
+                path: '/scanner',
+                Icon: Camera,
+              },
+              {
+                title: 'Analytics Dashboard',
+                desc: 'Compliance KPIs, monthly trends & missing fields',
+                path: '/dashboard',
+                Icon: BarChart3,
+              },
+              {
+                title: 'Compliance Reports',
+                desc: 'Scan history, search filters & PDF export',
+                path: '/reports',
+                Icon: FileCheck2,
+              },
+              {
+                title: 'Regulatory Rulebook',
+                desc: 'FSSAI 2020 & Legal Metrology 2011 clauses',
+                path: '/rules',
+                Icon: Scale,
+              },
+            ].map(({ title, desc, path, Icon }) => (
+              <div
+                key={path}
+                onClick={() => nav(path)}
+                style={{
+                  backgroundColor: 'var(--surface2)',
+                  border: '1px solid var(--line)',
+                  borderRadius: '12px',
+                  padding: '16px',
+                  cursor: 'pointer',
+                }}
+              >
+                <div className="feature-icon" style={{ marginBottom: '10px' }}>
+                  <Icon size={18} />
+                </div>
+                <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--navy)' }}>{title}</div>
+                <div style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '3px' }}>{desc}</div>
               </div>
-              <h3>{title}</h3>
-              <p>{body}</p>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       </section>
 
-      {/* THE SOLUTION SECTION */}
+      {/* HOW IT WORKS */}
       <section className="section solution">
         <div className="center">
-          <span className="eyebrow">THE SOLUTION</span>
-          <h2>Meet PackCheck AI</h2>
-          <p>One simple flow from image to actionable report.</p>
+          <span className="eyebrow">HOW IT WORKS</span>
+          <h2>4-Step Forensic Label Verification</h2>
+          <p>AI extracts visible facts; deterministic statutory rules verify legal compliance.</p>
         </div>
         <div className="steps">
-          {STEPS.map(([number, title, Icon, path], i) => (
-            <div 
-              className="step" 
+          {STEPS.map(([number, title, desc, Icon, path], i) => (
+            <div
+              className="step"
               key={title}
               onClick={() => nav(path)}
               style={{ cursor: 'pointer' }}
-              title={`Open ${title}`}
               role="button"
               tabIndex={0}
             >
               <span>{number}</span>
               <Icon size={24} />
               <h3>{title}</h3>
+              <p style={{ fontSize: '12.5px', margin: '6px 0 0 0' }}>{desc}</p>
               {i < STEPS.length - 1 && <ChevronRight className="step-arrow" />}
             </div>
           ))}
         </div>
       </section>
 
-      {/* JUDGE DEMO */}
-      <section className="section demo-section">
+      {/* REGULATORY COMPLIANCE & RURAL INDIA IMPACT */}
+      <section className="section">
+        <div className="section-head">
+          <div>
+            <span className="eyebrow">REGULATORY & SOCIAL IMPACT</span>
+            <h2>Built for Indian Standards & Rural Bharat</h2>
+          </div>
+          <p>
+            Combining deterministic legal rule verification with offline-first mobile workflows for every consumer and shopkeeper.
+          </p>
+        </div>
+
+        <div className="grid4">
+          <div className="card">
+            <div className="feature-icon">
+              <Scale size={20} />
+            </div>
+            <h3>FSSAI (2020) Verification</h3>
+            <p>
+              Checks 14-digit license format, Veg/Non-Veg mark, ingredients, nutrition panel, and allergens with small-pack exemptions.
+            </p>
+          </div>
+
+          <div className="card">
+            <div className="feature-icon">
+              <CheckSquare size={20} />
+            </div>
+            <h3>Legal Metrology (2011)</h3>
+            <p>
+              Audits MRP (incl. taxes), standard SI Net Quantity, Mfg/Expiry dates, manufacturer address, and consumer care details across all commodities.
+            </p>
+          </div>
+
+          <div className="card">
+            <div className="feature-icon">
+              <WifiOff size={20} />
+            </div>
+            <h3>Impact for Rural India</h3>
+            <p>
+              Compresses photos for low-bandwidth 2G/4G zones, queues scans offline, and explains risks in simple Hindi & English to prevent counterfeit or expired goods.
+            </p>
+          </div>
+
+          <div className="card">
+            <div className="feature-icon">
+              <Cpu size={20} />
+            </div>
+            <h3>Zero-Hallucination Architecture</h3>
+            <p>
+              Gemini Vision extracts only verbatim label evidence; a separate TypeScript/Node rule engine evaluates statutory pass, review, or non-compliance.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* CTA BANNER */}
+      <section className="section demo-section" style={{ paddingTop: '10px' }}>
         <div className="demo-banner">
           <div>
-            <span className="eyebrow">JUDGE DEMO</span>
-            <h2>See the full workflow in 30-60 seconds.</h2>
-            <p>Choose a sample product and jump straight to OCR, compliance score, violations and recommendations.</p>
+            <span className="eyebrow">READY TO INSPECT</span>
+            <h2>Scan any packaged product in seconds.</h2>
+            <p>
+              Upload a front or back packaging photo to inspect declarations, verify FSSAI & Legal Metrology rules, and download an audit report.
+            </p>
           </div>
-          <button className="primary" onClick={() => loadSample(1)}>
-            Launch Demo <ArrowRight size={18} />
+          <button className="primary" onClick={() => nav('/scanner')}>
+            Open Smart Scanner <ArrowRight size={18} />
           </button>
         </div>
       </section>
