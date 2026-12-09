@@ -36,7 +36,7 @@ export interface ImageValidationResult {
 const API_BASE = (import.meta as any).env?.VITE_API_BASE_URL || '/api';
 
 // Compress & optimize image on canvas while preserving full RGB color (needed for Veg/Non-Veg dot detection)
-export async function optimizePackagingImage(imageUri: string, maxDim = 1600, quality = 0.86): Promise<string> {
+export async function optimizePackagingImage(imageUri: string, maxDim = 1600, quality = 0.88): Promise<string> {
   if (typeof window === 'undefined' || typeof document === 'undefined') return imageUri;
   if (!imageUri.startsWith('data:image/')) return imageUri;
 
@@ -46,7 +46,7 @@ export async function optimizePackagingImage(imageUri: string, maxDim = 1600, qu
       try {
         let w = img.width;
         let h = img.height;
-        if (w <= maxDim && h <= maxDim && imageUri.length < 1_500_000) {
+        if (w <= maxDim && h <= maxDim && imageUri.length < 1_800_000) {
           return resolve(imageUri);
         }
         if (w > maxDim || h > maxDim) {
@@ -75,39 +75,62 @@ export async function optimizePackagingImage(imageUri: string, maxDim = 1600, qu
   });
 }
 
-// Pre-flight image validation against /api/validate-image
+// Fast local pre-flight check (avoids duplicate Gemini roundtrip; /api/analyze performs full vision validation)
 export async function validatePackagingImage(
   imagePreview: string,
-  fileName = '',
-  language = 'English'
+  _fileName = '',
+  _language = 'English'
 ): Promise<ImageValidationResult> {
   if (!imagePreview || imagePreview.length < 500) {
-    return { valid: false, code: 'EMPTY_IMAGE', error: 'No valid image provided. Please upload or capture a photo.' };
-  }
-
-  const optimized = await optimizePackagingImage(imagePreview, 1280, 0.82);
-
-  const response = await fetch(`${API_BASE}/validate-image`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ image: optimized, fileName, language }),
-  });
-
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok || !data.valid) {
     return {
       valid: false,
-      code: data.code || 'VALIDATION_FAILED',
-      error: data.error || 'Image validation failed. Please upload a clear packaged product photo.',
+      code: 'EMPTY_IMAGE',
+      error: 'No valid image provided. Please upload or capture a packaged product photo.',
     };
   }
 
   return {
     valid: true,
-    isFoodProduct: data.isFoodProduct,
-    category: data.category,
-    productName: data.productName,
+    isFoodProduct: true,
+    category: 'Packaged Commodity',
+    productName: 'Pending Vision Extraction',
   };
+}
+
+// Fetch helper with timeout + automatic retry for Render cold-start wake-up
+async function fetchWithRetry(
+  url: string,
+  options: RequestInit,
+  retries = 1,
+  timeoutMs = 65_000,
+  onRetry?: () => void
+): Promise<Response> {
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const res = await fetch(url, { ...options, signal: controller.signal });
+      clearTimeout(timer);
+
+      // Retry once if Render free-tier gateway is waking up (502/503/504)
+      if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < retries) {
+        onRetry?.();
+        await new Promise((r) => setTimeout(r, 2500));
+        continue;
+      }
+      return res;
+    } catch (err) {
+      clearTimeout(timer);
+      if (attempt < retries) {
+        onRetry?.();
+        await new Promise((r) => setTimeout(r, 2500));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw new Error('Unable to reach compliance server.');
 }
 
 // Map backend ScanReport into legacy + upgraded AnalysisResponse shape
@@ -167,7 +190,6 @@ function mapBackendReportToAnalysisResponse(report: ScanReport): AnalysisRespons
     geoTag: report.geoTag || null,
   };
 
-  // Attach regulation checks if regulations helper expects them
   try {
     const checks = buildRegulationChecks(responseObj);
     if (checks && checks.length > 0) {
@@ -180,7 +202,7 @@ function mapBackendReportToAnalysisResponse(report: ScanReport): AnalysisRespons
   return responseObj;
 }
 
-// Master Packaging Analysis Orchestrator (Calls Real Backend /api/analyze)
+// Master Packaging Analysis Orchestrator (Calls Real Backend /api/analyze with Auto-Retry)
 export async function analyzeProductPackaging(
   imagePreview: string,
   fileName: string,
@@ -220,22 +242,64 @@ export async function analyzeProductPackaging(
   }
 
   onProgress?.('🖼️ Optimizing packaging image for OCR & Vision...', 20);
-  const optimizedImage = await optimizePackagingImage(imagePreview, 1600, 0.86);
+  const optimizedImage = await optimizePackagingImage(imagePreview, 1600, 0.88);
 
-  onProgress?.('🔍 Extracting label declarations via Gemini Vision...', 50);
+  onProgress?.('🔍 Extracting label declarations via Gemini Vision...', 48);
 
-  const response = await fetch(`${API_BASE}/analyze`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      image: optimizedImage,
-      fileName: fileName || 'package.jpg',
-      language,
-      geoTag: geoTag || null,
-    }),
-  });
+  let response: Response;
+  try {
+    response = await fetchWithRetry(
+      `${API_BASE}/analyze`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          image: optimizedImage,
+          fileName: fileName || 'package.jpg',
+          language,
+          geoTag: geoTag || null,
+        }),
+      },
+      1,
+      65_000,
+      () => onProgress?.('⏳ Waking up compliance engine, retrying scan...', 60)
+    );
+  } catch (networkErr: any) {
+    const errorMsg =
+      networkErr?.name === 'AbortError'
+        ? 'Analysis timed out while waking up the server. Please click Analyze Product again.'
+        : 'Network error connecting to compliance server. Please check your internet and retry.';
 
-  onProgress?.('⚖️ Running FSSAI & Legal Metrology rule verification...', 80);
+    return {
+      isPackagedProduct: false,
+      isFoodPackaging: false,
+      productName: 'Connection Timeout',
+      brand: 'Not detected',
+      category: 'Network Error',
+      detectedConfidence: 0,
+      score: 0,
+      engineUsed: 'BACKEND_COMPLIANCE_ENGINE',
+      analysisTimestamp: new Date().toISOString(),
+      error: errorMsg,
+      errorCode: 'NETWORK_TIMEOUT',
+      isDiabeticSafe: false,
+      isGlutenFree: false,
+      verdict: {
+        title: 'CONNECTION TIMEOUT',
+        subtext: errorMsg,
+        color: '#F59E0B',
+        bgColor: 'rgba(245, 158, 11, 0.12)',
+        borderColor: '#F59E0B',
+      },
+      harmfulItems: [],
+      healthyAlternatives: [],
+      ingredients: [],
+      nutritionTable: [],
+      declarations: [],
+    };
+  }
+
+  onProgress?.('⚖️ Running FSSAI & Legal Metrology rule verification...', 82);
 
   const data = await response.json().catch(() => null);
 
